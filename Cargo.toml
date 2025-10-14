@@ -1,13 +1,12 @@
 [package]
 name = "device-state-exchange-lib"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 
 [dependencies]
 dyn-clone = "*"
-downcast-rs = "*"
-hashbrown = { version = "*", features = ["nightly", "serde"] }
-serde_json = "*"
+downcast-rs = { version = "*", default-features = false, features = ["sync"] }
+serde_json = { version = "*", default-features = false, features = ["alloc"] }
 
 [lints.rust]
 unsafe_code = "forbid"
