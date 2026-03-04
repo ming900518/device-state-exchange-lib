@@ -1,11 +1,7 @@
-use std::{
-    fmt::Debug,
-    sync::{Arc, atomic::AtomicI64},
-};
+use std::fmt::Debug;
 
 use downcast_rs::{DowncastSync, impl_downcast};
 use dyn_clone::{DynClone, clone_trait_object};
-use hashbrown::HashMap;
 use serde_json::Value;
 
 /// 硬體設備連線設定
@@ -231,7 +227,6 @@ pub trait Connection: Sized + Send + 'static {
     /// 此 function 並不是 async function ，請不要在此處執行需要長時間等待的邏輯
     ///
     /// # 參數
-    /// - `connection_statistics`：連線統計數據，如需記錄本設備的連線狀況，請修改此資料結構
     /// - `targets`：未處理的點位（指派到 [`Self::Target`] 的型別）
     ///
     /// # 回傳值
@@ -241,7 +236,6 @@ pub trait Connection: Sized + Send + 'static {
     /// 如有無法正常處理的點位，請在顯示完錯誤訊息後跳過，沒有傳入的點位會直接被主程式忽略
     fn init_targets(
         &mut self,
-        connection_statistics: &mut ConnectionStats,
         targets: Vec<Self::Target>,
     ) -> ConnectionTargets<Self::Request, Self::Result>;
 
@@ -349,8 +343,6 @@ pub struct ConnectionArtifact<T: Connection> {
     ///
     /// 程式會依據此處設定的數字，以毫秒為單位，當操作所需時間大於此處設定值時終止操作
     pub timeout: u64,
-    /// 連線統計數據
-    pub statistics: ConnectionStats,
 }
 
 /// 設備連線所屬的點位
@@ -388,180 +380,4 @@ where
     pub default_status: Option<Value>,
     /// 是否要自動更新
     pub auto_refresh: bool,
-    /// 點位統計數據
-    ///
-    /// 非必填，如果需要記錄設備連線狀態，請在 [`Connection::init_targets()`] 的 `connection_statistics` 參數中初始化新的 [`TargetStats`] ，並利用 [`Arc::clone()`] 方法複製一份指針至此
-    pub statistics: Option<Arc<TargetStats>>,
-}
-
-/// 連線統計數據
-#[derive(Debug, Clone)]
-pub struct ConnectionStats {
-    pub port_target: String,
-    pub port_note: Option<String>,
-    pub targets: HashMap<TargetAddressNumber, Arc<TargetStats>>,
-}
-
-impl ConnectionStats {
-    /// 取得點位統計數據
-    #[must_use]
-    pub fn get_target(&self, address_number: &Option<String>) -> Option<&Arc<TargetStats>> {
-        self.targets.get(address_number)
-    }
-
-    /// 取得加總/平均統計數據
-    ///
-    /// # 回傳
-    /// 加總/平均統計數據，參見 [`Statistics`]
-    #[must_use]
-    pub fn get_all_stats(&self) -> Statistics {
-        self.targets
-            .values()
-            .fold(Statistics::default(), |accumulator, next_target| {
-                accumulator.failed_poll_count.fetch_add(
-                    next_target
-                        .0
-                        .failed_poll_count
-                        .load(std::sync::atomic::Ordering::Relaxed),
-                    std::sync::atomic::Ordering::Relaxed,
-                );
-
-                accumulator.total_polling_count.fetch_add(
-                    next_target
-                        .0
-                        .total_polling_count
-                        .load(std::sync::atomic::Ordering::Relaxed),
-                    std::sync::atomic::Ordering::Relaxed,
-                );
-
-                let _ = accumulator.average_response_ms.fetch_update(
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                    |average_response_ms| {
-                        let current_total_polling_count = accumulator
-                            .total_polling_count
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let current_failed_polling_count = accumulator
-                            .failed_poll_count
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let next_total_polling_count = next_target
-                            .0
-                            .total_polling_count
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let next_failed_polling_count = next_target
-                            .0
-                            .failed_poll_count
-                            .load(std::sync::atomic::Ordering::Relaxed);
-                        let next_average_response_ms = next_target
-                            .0
-                            .average_response_ms
-                            .load(std::sync::atomic::Ordering::Relaxed);
-
-                        let current_success_count =
-                            current_total_polling_count - current_failed_polling_count;
-                        let next_success_count =
-                            next_total_polling_count - next_failed_polling_count;
-
-                        Some(
-                            ((average_response_ms * current_success_count)
-                                + (next_average_response_ms * next_success_count))
-                                / (current_success_count + next_success_count),
-                        )
-                    },
-                );
-
-                accumulator
-            })
-    }
-}
-
-/// 連線統計數據設備編號
-///
-/// 請填入點位物理連線中，鏈狀結構用於區分實體設備的設備編號，如於 `COM1` 的 Modbus
-/// 設備，請填入該設備的 Modbus device ID
-pub type TargetAddressNumber = Option<String>;
-
-/// 點位統計數據
-#[derive(Debug, Default)]
-pub struct TargetStats(Statistics);
-
-impl TargetStats {
-    /// 記錄請求成功
-    ///
-    /// # 參數
-    /// - `response_ms`: 本次請求所花費的毫秒數
-    pub fn record_success(&self, response_ms: i64) {
-        let orig_polling_count = self
-            .0
-            .total_polling_count
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-
-        let orig_failed_poll_count = self
-            .0
-            .failed_poll_count
-            .load(std::sync::atomic::Ordering::Relaxed);
-
-        let orig_response_ms = self
-            .0
-            .average_response_ms
-            .load(std::sync::atomic::Ordering::Relaxed);
-
-        let new_response_ms = ((orig_response_ms * (orig_polling_count - orig_failed_poll_count))
-            + response_ms)
-            / (orig_polling_count + 1);
-
-        self.0
-            .average_response_ms
-            .store(new_response_ms, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// 記錄請求失敗
-    pub fn record_failure(&self) {
-        self.0
-            .total_polling_count
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-
-        self.0
-            .failed_poll_count
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    pub fn get_latest_value(&self) -> (i64, i64, i64) {
-        (
-            self.0
-                .failed_poll_count
-                .load(std::sync::atomic::Ordering::Relaxed),
-            self.0
-                .total_polling_count
-                .load(std::sync::atomic::Ordering::Relaxed),
-            self.0
-                .average_response_ms
-                .load(std::sync::atomic::Ordering::Relaxed),
-        )
-    }
-
-    pub fn clear(&self) {
-        self.0
-            .failed_poll_count
-            .store(i64::default(), std::sync::atomic::Ordering::Relaxed);
-        self.0
-            .total_polling_count
-            .store(i64::default(), std::sync::atomic::Ordering::Relaxed);
-        self.0
-            .average_response_ms
-            .store(i64::default(), std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-/// 統計數據
-///
-/// 注意，本物件雖然實作 [`Send`] 和 [`Sync`] trait ，但因為 [Atomic 的特殊性](https://doc.rust-lang.org/stable/std/sync/atomic/index.html)，需要跨線程存取時，請利用 [`Arc`] 智慧指針
-#[derive(Debug, Default)]
-pub struct Statistics {
-    /// 失敗的輪詢次數
-    failed_poll_count: AtomicI64,
-    /// 總輪詢次數
-    total_polling_count: AtomicI64,
-    /// 平均回覆毫秒數
-    average_response_ms: AtomicI64,
 }
