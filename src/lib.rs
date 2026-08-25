@@ -244,16 +244,15 @@ pub trait Connection: Sized + Send + 'static {
     /// 如果需要在背景進行某些操作（比如背景輪詢 etc.），請於本方法中實作
     ///
     /// # 注意事項
-    /// 1. 請務必為每個背景服務產生一個 [`tokio::task::AbortHandle`]
-    ///    並回傳，如未回傳，主程式停止時將不會一同 graceful shutdown，可能造成功能異常或資料損失
-    /// 2. 請不要在本方法的實作上執行長時阻塞的操作（本方法用傳統 sync function ，但處於 tokio
-    ///    runtime 中，所以可以使用 [`tokio::spawn`] 等方式建立服務）
-    #[expect(clippy::missing_errors_doc)]
-    fn spawn_background_worker(
+    /// 1. 請直接將需要執行的 async function 以 [`Vec`] 回傳，不要直接使用 `tokio::spawn` 等方法，如使用其他方式，當主程式停止時將不會一同 graceful shutdown，可能造成功能異常或資料損失
+    /// 2. 請不要在本方法的實作中執行長時阻塞的操作
+    #[expect(clippy::type_complexity)]
+    fn spawn_background_workers(
         &mut self,
         connection_targets: ConnectionTargets<Self::Request, Self::Result>,
-    ) -> Result<Vec<tokio::task::AbortHandle>, Box<dyn std::error::Error>> {
-        Ok(vec![])
+    ) -> Vec<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error>>> + Send + 'static>> {
+        Vec::<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error>>> + Send + 'static>>::new(
+        )
     }
 
     /// 預處理（非必需）
