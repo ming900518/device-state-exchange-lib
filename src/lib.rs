@@ -250,8 +250,8 @@ pub trait Connection: Sized + Send + 'static {
     fn spawn_background_workers(
         &mut self,
         connection_targets: ConnectionTargets<Self::Request, Self::Result>,
-    ) -> Vec<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error>>> + Send + 'static>> {
-        Vec::<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error>>> + Send + 'static>>::new(
+    ) -> Vec<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error + Send + Sync + 'static>>> + Send + Sync + 'static>> {
+        Vec::<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error + Send + Sync + 'static>>> + Send + Sync + 'static>>::new(
         )
     }
 
