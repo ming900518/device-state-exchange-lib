@@ -246,12 +246,11 @@ pub trait Connection: Sized + Send + 'static {
     /// # 注意事項
     /// 1. 請直接將需要執行的 async function 以 [`Vec`] 回傳，不要直接使用 `tokio::spawn` 等方法，如使用其他方式，當主程式停止時將不會一同 graceful shutdown，可能造成功能異常或資料損失
     /// 2. 請不要在本方法的實作中執行長時阻塞的操作
-    fn spawn_background_workers<T, F>(
+    fn spawn_background_workers<T>(
         &mut self,
         connection_targets: ConnectionTargets<Self::Request, Self::Result>,
-    ) -> Vec<F>
+    ) -> Vec<Box<dyn Future<Output = T>>>
     where
-        F: Future<Output = T> + Send + 'static,
         T: Send,
     {
         vec![]
