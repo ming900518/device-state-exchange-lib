@@ -246,13 +246,14 @@ pub trait Connection: Sized + Send + 'static {
     /// # 注意事項
     /// 1. 請直接將需要執行的 async function 以 [`Vec`] 回傳，不要直接使用 `tokio::spawn` 等方法，如使用其他方式，當主程式停止時將不會一同 graceful shutdown，可能造成功能異常或資料損失
     /// 2. 請不要在本方法的實作中執行長時阻塞的操作
-    #[expect(clippy::type_complexity)]
-    fn spawn_background_workers(
+    fn spawn_background_workers<T>(
         &mut self,
         connection_targets: ConnectionTargets<Self::Request, Self::Result>,
-    ) -> Vec<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error + Send + Sync + 'static>>> + Send + Sync + 'static>> {
-        Vec::<Box<dyn Future<Output = Result<!, Box<dyn std::error::Error + Send + Sync + 'static>>> + Send + Sync + 'static>>::new(
-        )
+    ) -> Vec<T>
+    where
+        T: Future<Output = ()> + Send + 'static,
+    {
+        vec![]
     }
 
     /// 預處理（非必需）
