@@ -249,7 +249,7 @@ pub trait Connection: Sized + Send + 'static {
     fn spawn_background_workers<T>(
         &mut self,
         connection_targets: ConnectionTargets<Self::Request, Self::Result>,
-    ) -> Vec<Box<dyn Future<Output = T>>>
+    ) -> Vec<Box<dyn Future<Output = T> + '_>>
     where
         T: Send,
     {
