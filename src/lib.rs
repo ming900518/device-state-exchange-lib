@@ -244,15 +244,12 @@ pub trait Connection: Sized + Send + 'static {
     /// 如果需要在背景進行某些操作（比如背景輪詢 etc.），請於本方法中實作
     ///
     /// # 注意事項
-    /// 1. 請直接將需要執行的 async function 以 [`Vec`] 回傳，不要直接使用 `tokio::spawn` 等方法，如使用其他方式，當主程式停止時將不會一同 graceful shutdown，可能造成功能異常或資料損失
+    /// 1. 請使用 [`tokio::task::JoinHandle::abort_handle`] 方法產生 [`tokio::task::AbortHandle`] 並回傳，未回傳 [`tokio::task::AbortHandle`] 的任務可能會因為未能 graceful shutdown 而發生不預期的結果
     /// 2. 請不要在本方法的實作中執行長時阻塞的操作
-    fn spawn_background_workers<T>(
+    fn spawn_background_workers(
         &mut self,
         connection_targets: ConnectionTargets<Self::Request, Self::Result>,
-    ) -> Vec<Box<dyn Future<Output = T> + '_>>
-    where
-        T: Send,
-    {
+    ) -> Vec<tokio::task::AbortHandle> {
         vec![]
     }
 
