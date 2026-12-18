@@ -293,7 +293,7 @@ pub trait Connection: Sized + Send + 'static {
     async fn request_process(
         &mut self,
         request: Self::Request,
-    ) -> Result<(Self::Response, bool), Box<dyn std::error::Error>>;
+    ) -> Result<ProcessResult<Self::Response>, Box<dyn std::error::Error>>;
 
     /// 後處理（非必需）
     ///
@@ -312,8 +312,8 @@ pub trait Connection: Sized + Send + 'static {
     fn postprocess(
         &self,
         request: Self::Request,
-        response: Self::Response,
-    ) -> Result<Self::Response, Box<dyn std::error::Error>> {
+        response: ProcessResult<Self::Response>,
+    ) -> Result<ProcessResult<Self::Response>, Box<dyn std::error::Error>> {
         Ok(response)
     }
 
@@ -394,4 +394,24 @@ where
     pub default_status: Option<Value>,
     /// 是否要自動更新
     pub auto_refresh: bool,
+}
+
+/// 操作執行結果
+///
+/// 本 struct 於 [`Connection::request_process()`] 與 [`Connection::postprocess()`] 作為回傳值，用於存放操作執行後的產物
+///
+/// 泛型 `RES` 可根據需要回傳的資料格式進行自訂
+#[derive(Debug, Clone)]
+pub struct ProcessResult<RES> {
+    /// 執行結果
+    pub result: RES,
+    /// 是否等待間隔
+    ///
+    /// 開啟本選項後，當本執行結果送出後，程式會等待設定的時間，再繼續執行
+    pub wait_for_interval: bool,
+    /// 冷卻時間
+    ///
+    /// 選填，預設為空（不啟用），指定本選項後，當本執行結果傳至前端， UI
+    /// 元件便會進入禁用狀態，直到超過此處設定的秒數，避免用戶誤觸
+    pub cooldown_second: Option<u64>,
 }
